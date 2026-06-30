@@ -2,28 +2,50 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from datetime import datetime
 
 from job_processing_demo.jobs import Job, execute_job
 from job_processing_demo.queue import FifoJobQueue
+from job_processing_demo.scheduler import ScheduleStore
 
 logger = logging.getLogger(__name__)
 
 
 class Producer:
-    """Generates echo jobs and places them in a FIFO queue."""
+    """Generates echo jobs and places them in a FIFO queue or schedule store."""
 
-    def __init__(self, producer_id: int, queue: FifoJobQueue, messages: Iterable[str]) -> None:
+    def __init__(
+        self,
+        producer_id: int,
+        queue: FifoJobQueue,
+        messages: Iterable[str],
+        schedule_store: ScheduleStore | None = None,
+        schedule_at: datetime | None = None,
+    ) -> None:
         self.producer_id = producer_id
         self.queue = queue
         self.messages = list(messages)
+        self.schedule_store = schedule_store
+        self.schedule_at = schedule_at
 
     def produce_all(self) -> list[Job]:
         produced: list[Job] = []
         for message in self.messages:
             job = Job(type="echo", message=message)
-            self.queue.enqueue(job)
+            if self.schedule_store is None:
+                self.queue.enqueue(job)
+                logger.info("producer=%s enqueued job=%s", self.producer_id, job.to_json())
+            else:
+                if self.schedule_at is None:
+                    raise ValueError("schedule_at is required when schedule_store is provided")
+                self.schedule_store.schedule(job, self.schedule_at)
+                logger.info(
+                    "producer=%s scheduled job=%s run_at=%s",
+                    self.producer_id,
+                    job.to_json(),
+                    self.schedule_at.isoformat(),
+                )
             produced.append(job)
-            logger.info("producer=%s enqueued job=%s", self.producer_id, job.to_json())
         return produced
 
 
